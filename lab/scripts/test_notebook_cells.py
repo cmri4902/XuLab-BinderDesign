@@ -68,9 +68,25 @@ import test_scfv_annotation as fixtures                               # noqa: E4
 for module in (hpc, store_module, library, inspector, ui):
     importlib.reload(module)
 
-# Campaign JSON is written beside the source tree; in this test it goes to the
-# scratch directory instead, so running the suite never dirties the checkout.
-hpc.GENERATED_CONFIGS = SCRATCH / "generated_configs"
+
+def redirect_generated_configs() -> None:
+    """Send generated campaign JSON to the scratch directory, not the checkout.
+
+    `xulab_hpc.GENERATED_CONFIGS` is `<source tree>/lab/configs/generated`, which
+    is correct in use: a campaign's settings file belongs beside the source copy
+    that will run it. In this suite the source tree is the developer's own
+    checkout, so writing there would leave fixture files in the working tree
+    after every run.
+
+    This has to be re-applied after the notebook's setup cell runs, because that
+    cell reloads the helper modules - which is itself the behaviour that lets a
+    user re-run cell 1 after editing a module, so it is not something to work
+    around in the product.
+    """
+    hpc.GENERATED_CONFIGS = SCRATCH / "generated_configs"
+
+
+redirect_generated_configs()
 
 # Cells by their notebook id, so inserting a cell cannot silently shift the test.
 SETUP_CELL, INTERFACE_CELL, ADVANCED_CELL = "xulab-setup", "xulab-interface", "xulab-advanced"
@@ -696,6 +712,10 @@ def main() -> int:
     if not namespace:
         print("\nRESULT: FAIL (the notebook's cells did not execute)")
         return 1
+
+    # The setup cell reloaded the modules, so the scratch redirection has to be
+    # put back before anything writes a campaign JSON.
+    redirect_generated_configs()
 
     platform = namespace["PLATFORM"]
     run_target_and_design(platform)
