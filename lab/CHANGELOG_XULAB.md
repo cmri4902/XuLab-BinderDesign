@@ -7,6 +7,122 @@ commit `8c1a858fdc1bfc94c60846ff11a0d01c9aa44136` (`v1.0.4-4-g8c1a858`,
 The upstream license requires that modifications be marked. This file is that
 record.
 
+## 2026-12-01 (Phase 6) - offline, persistent binder discovery and review platform
+
+The notebook becomes a four-section platform with an offline target library,
+persistent research memory and a Binder Inspector built around the PI's three
+questions. No upstream file is edited. `lab/slurm/run_bindcraft_h200.slurm`,
+the conda environment, the AlphaFold/ProteinMPNN models, every upstream
+algorithm and `lab/notebooks/xulab_hpc.py` are all untouched: the new work is
+four modules beside the helper layer, plus a regenerated notebook.
+
+### Why
+
+Three problems with the ten-step notebook, in the order they cost time:
+
+1. **It opened on a control that cannot work.** Step 2 defaulted to RCSB search.
+   The CMRI compute nodes have no reliable route to the service, so the first
+   thing a new user pressed was the thing that failed. A control that only works
+   somewhere else is worse than no control.
+2. **Nothing was remembered.** A target was a path typed by hand; a campaign was
+   whatever folder someone could name; a researcher's judgement about a
+   candidate existed only in their head or in a message. A kernel restart - or
+   just re-running a cell - emptied every dropdown, because the state lived in
+   Jupyter's saved widget state, which is the least reliable thing in a
+   notebook.
+3. **The results were readable but not reviewable.** Step 7 printed the
+   predicted contact residues as the pipeline recorded them. Nothing checked
+   them against the target file, nothing placed them in the target's sequence,
+   and nothing distinguished a model-generated sequence from something a wet lab
+   could order.
+
+### Removed, deliberately
+
+**The RCSB search box and the PDB-ID download button.** Nothing else. Every
+local import route is retained: the library, an upload, a pasted sequence, an
+absolute path on the cluster, and the shipped presets. `rcsb_search`,
+`rcsb_entry_report`, `rcsb_download` and `numbering_mapping` remain in
+`xulab_hpc.py` and are still exercised by `lab/scripts/test_target_tools.py`,
+and `lab/scripts/prepare_target.py` remains the documented way to prepare a PDB
+entry on a machine that has a network and copy the file across.
+
+### Added
+
+| File | What it is |
+| --- | --- |
+| `lab/notebooks/xulab_store.py` | the persistent research memory: one SQLite file at `$XULAB_PROJECT_ROOT/.xulab_memory.sqlite3` holding the target library, every campaign, the candidate index and this lab's reviews |
+| `lab/notebooks/xulab_library.py` | the offline target library, target validation and the 3D preview |
+| `lab/notebooks/xulab_inspector.py` | campaign rediscovery, the per-candidate Inspector record, the 3D complex, the experimental review package |
+| `lab/notebooks/xulab_ui.py` | the four sections, as reviewable Python rather than notebook JSON |
+| `lab/scripts/build_notebook.py` | generates the notebook from Python; `--check` fails when the committed file is out of date |
+| `lab/scripts/test_platform_store.py` | 86 assertions, 19 tests |
+| `lab/scripts/test_target_library.py` | 140 assertions, 19 tests |
+| `lab/scripts/test_binder_inspector.py` | 194 assertions, 16 tests |
+
+### Changed
+
+* `lab/notebooks/xulab_bindcraft_h200.ipynb` - rewritten as seven generated
+  cells: an environment and startup report, the four-section interface, and a
+  menu of direct helper calls with every line commented out. The previous
+  ten-step notebook is in the Git history.
+* `lab/scripts/test_notebook_cells.py` - rewritten for the new cells and
+  sections: 246 checks driving every callback of all four sections, ending with
+  a fresh `Platform` to prove nothing the researcher did lived in a widget.
+* `lab/scripts/test_deployment_isolation.py` - 118 to 140 assertions. Now also
+  checks the research memory, the prepared-target directory, every target-library
+  root and the review-package destination under the development deployment's
+  variables, and asserts that no platform module names a production path except
+  the single line in `xulab_ui.py` that exists to refuse one.
+* `README_XULAB.md`, `lab/README.md`, `lab/notebooks/README.md` - rewritten for
+  the four sections, the new stores and the new environment variables.
+
+### What the platform now refuses to do
+
+Each of these is a tested refusal, not a comment:
+
+* mark a prepared target as *tested* without a note naming the campaign and job
+  that used it - and preparing, validating or saving a target never marks it;
+* create a second library record for the same chain of the same file, or let a
+  name collision overwrite a different selection;
+* write a campaign JSON, or submit one, aimed at a results directory that is
+  already occupied - by a recorded campaign or by unrecorded files - unless
+  `resume` is explicitly on;
+* submit a campaign whose JSON points into the production project tree while
+  this kernel's project root is elsewhere;
+* report a predicted contact residue that does not check out against the
+  campaign's own target file, or draw a highlight whose position cannot be
+  established from the recorded output;
+* pad a candidate list to the number asked for, or substitute a rejected
+  candidate for an accepted one;
+* present a model-generated sequence as an expression-ready construct, or record
+  an affinity, K_D or EC50 anywhere, because none has been measured;
+* modify a campaign's own output files. `3_Ranked/!_Ranked.csv` and the `.cif`
+  files are opened read-only, and `lab/scripts/test_binder_inspector.py` takes a
+  checksum of every file in a campaign folder before and after a full
+  review-and-export cycle to prove it;
+* lose history to a schema change: a memory file written by an older version is
+  copied aside before any migration, and one written by a newer version is
+  refused and left untouched.
+
+### New environment variables
+
+* `XULAB_MEMORY` - the research memory file, if not
+  `$XULAB_PROJECT_ROOT/.xulab_memory.sqlite3`.
+* `XULAB_TARGET_LIBRARY` - the directories the target dropdown is built from,
+  overriding the defaults outright.
+
+Both follow the existing convention: no tracked file names a deployment.
+
+### Not tested
+
+The widget *rendering*, which needs a browser; `py3Dmol` inside institutional
+Jupyter; anything that needs the cluster (a real `sbatch`, `squeue`/`sacct`
+output, an H200 allocation, a real campaign); reading the real
+`/project/yli4/ypan/bindcraft/results/` tree, which the development machine
+cannot reach; and a real schema migration, because v1 is the first version - the
+backup path is exercised directly instead. No GPU run is claimed, and **no
+antigen is validated by anything in this phase, CD19 included.**
+
 ## 2026-11-24 (Phase 5a) - validation pass before the first CD19 run; feature freeze
 
 Feature development is frozen. This pass only validated what Phase 5 left and
