@@ -236,6 +236,91 @@ def test_helper_paths_follow_the_deployment() -> None:
         _restore(saved, keys)
 
 
+def test_new_modules_follow_the_deployment_too() -> None:
+    """The library, the research memory and the Inspector must be isolated as well.
+
+    The platform gained three stores of its own - the prepared-target directory,
+    the SQLite research memory and the review-package exports - and every one of
+    them is a place a development deployment could write into production storage
+    if it derived its path from anything other than `XULAB_*`. So each is
+    checked under the dev deployment's variables, the same way the helper's own
+    paths are.
+    """
+    values = dev_environment()
+    helper, saved, keys = load_helper(
+        XULAB_DEPLOYMENT=values["XULAB_DEPLOYMENT"], XULAB_BC2_HOME=values["XULAB_BC2_HOME"],
+        XULAB_PROJECT_ROOT=values["XULAB_PROJECT_ROOT"], XULAB_RESULTS=values["XULAB_RESULTS"],
+        XULAB_LOGS=values["XULAB_LOGS"], XULAB_CACHE=values["XULAB_CACHE"],
+        XULAB_TMP=values["XULAB_TMP"], XULAB_TARGETS=values["XULAB_TARGETS"])
+    try:
+        import xulab_store
+        import xulab_library
+        importlib.reload(xulab_store)
+        importlib.reload(xulab_library)
+
+        places = {"the research memory": xulab_store.database_path(),
+                  "the prepared-target directory": xulab_library.prepared_root()}
+        for index, root in enumerate(xulab_library.library_roots()):
+            places[f"library root {index}"] = root
+        for name, path in places.items():
+            text = str(path).replace("\\", "/")
+            check(not text.startswith(f"{PRODUCTION_PROJECT}/") and text != PRODUCTION_PROJECT,
+                  f"{name} ({text}) is outside the production project tree")
+            check(not text.startswith(f"{PRODUCTION_SOURCE}/") and text != PRODUCTION_SOURCE,
+                  f"{name} ({text}) is outside the production source tree")
+
+        check(str(xulab_store.database_path()).replace("\\", "/").startswith(DEV_PROJECT),
+              "the research memory is written under the dev project root")
+        check(str(xulab_library.prepared_root()).replace("\\", "/").startswith(DEV_PROJECT),
+              "prepared targets are written under the dev project root")
+        # The library is allowed to *read* the dev source tree's committed
+        # examples and the upstream presets; it must never read production's.
+        roots = [str(root).replace("\\", "/") for root in xulab_library.library_roots()]
+        check(any(root.startswith(DEV_PROJECT) for root in roots),
+              "the dev project root's own targets directory is in the library")
+        check(all(root.startswith(DEV_PROJECT) or root.startswith(DEV_SOURCE)
+                  for root in roots),
+              f"every library root belongs to the dev deployment: {roots}")
+
+        # An export of a campaign lands beside that campaign's own results.
+        campaign_folder = Path(values["XULAB_RESULTS"]) / "some_campaign"
+        export = campaign_folder.parent / "exports" / f"{campaign_folder.name}_review"
+        check(str(export).replace("\\", "/").startswith(DEV_PROJECT),
+              "a review package is written under the dev project root")
+    finally:
+        _restore(saved, keys)
+        # Leave the modules reloaded against the ambient environment, so a later
+        # test in another file is not handed a dev-configured import.
+        import xulab_store
+        import xulab_library
+        importlib.reload(xulab_store)
+        importlib.reload(xulab_library)
+
+
+def test_no_tracked_file_hardcodes_a_production_write() -> None:
+    """No new module may name a production path except to refuse it.
+
+    The one place a production path is allowed to appear in the new code is the
+    submission guard, which compares against it in order to refuse. Anywhere
+    else, a literal production path in a module that writes files is how an
+    isolated deployment stops being isolated.
+    """
+    modules = ("xulab_store.py", "xulab_library.py", "xulab_inspector.py", "xulab_ui.py")
+    for name in modules:
+        text = (REPOSITORY / "lab" / "notebooks" / name).read_text(encoding="utf-8")
+        occurrences = [line.strip() for line in text.splitlines()
+                       if PRODUCTION_PROJECT in line or PRODUCTION_SOURCE in line]
+        if name == "xulab_ui.py":
+            # The guard, and only the guard.
+            check(len(occurrences) == 1,
+                  f"{name} names a production path once, in the submission guard: "
+                  f"{occurrences}")
+            check(all("production" in line for line in occurrences),
+                  f"and that line is the refusal: {occurrences}")
+            continue
+        equal(occurrences, [], f"{name} names no production path at all")
+
+
 def test_submission_states_every_path() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
